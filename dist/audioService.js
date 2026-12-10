@@ -54,10 +54,15 @@ function buildRhysandVoiceProfile(options = {}) {
         "tom natural e magnético, evitando exagero teatral",
     ];
     const moodLower = (options.mood || "").toLowerCase();
-    if (moodLower.includes("provoc") || moodLower.includes("irônic") || moodLower.includes("ironic") || moodLower.includes("brinc")) {
+    if (moodLower.includes("provoc") ||
+        moodLower.includes("irônic") ||
+        moodLower.includes("ironic") ||
+        moodLower.includes("brinc")) {
         traits.push("com leve ironia e confiança descontraída");
     }
-    else if (moodLower.includes("intens") || moodLower.includes("protet") || moodLower.includes("profund")) {
+    else if (moodLower.includes("intens") ||
+        moodLower.includes("protet") ||
+        moodLower.includes("profund")) {
         traits.push("com intensidade contida, firmeza e calor");
     }
     else {
@@ -81,9 +86,11 @@ class AudioService {
     constructor(model = process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash", defaultVoiceName = process.env.GEMINI_VOICE_NAME || "Charon") {
         this.model = model;
         this.defaultVoiceName = defaultVoiceName;
-        this.ai = process.env.GEMINI_API_KEY ? new genai_1.GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }) : null;
+        this.ai = process.env.GEMINI_API_KEY
+            ? new genai_1.GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
+            : null;
     }
-    async requestAudio(prompt, voiceName) {
+    async requestAudio(modelName, prompt, voiceName) {
         if (!this.ai)
             return null;
         const config = {
@@ -99,7 +106,7 @@ class AudioService {
             };
         }
         return this.ai.models.generateContent({
-            model: this.model,
+            model: modelName,
             contents: prompt,
             config,
         });
@@ -113,25 +120,41 @@ class AudioService {
             fs_1.default.mkdirSync(AUDIO_DIR, { recursive: true });
             const styleDirection = buildRhysandVoiceProfile(options);
             const prompt = [
-                `Interprete ${characterId} (Grão-Senhor da Corte Noturna) lendo exatamente o texto abaixo em português do Brasil.`,
+                `Interprete ${characterId} (Grão-Senhor da Corte Noturna) lendo exatamente o texto abaixo em português.`,
                 `Direção vocal: ${styleDirection}.`,
                 `Não adicione palavras extras nem comentários; apenas fale o texto:`,
                 `"${cleaned}"`,
             ].join("\n");
             const chosenVoice = options.voiceName || this.defaultVoiceName;
-            let response = null;
-            try {
-                response = await this.requestAudio(prompt, chosenVoice);
-            }
-            catch {
-                response = await this.requestAudio(prompt, undefined);
-            }
-            let inlineAudio = extractInlineAudio(response);
-            if (!inlineAudio && chosenVoice) {
-                response = await this.requestAudio(prompt, undefined);
-                inlineAudio = extractInlineAudio(response);
+            const candidateModels = Array.from(new Set([this.model, "gemini-2.5-flash-tts", "gemini-2.5-flash"].filter(Boolean)));
+            let inlineAudio = null;
+            let lastError = null;
+            for (const candidateModel of candidateModels) {
+                try {
+                    const response = await this.requestAudio(candidateModel, prompt, chosenVoice);
+                    inlineAudio = extractInlineAudio(response);
+                    if (inlineAudio)
+                        break;
+                }
+                catch (err) {
+                    lastError = err;
+                    if (chosenVoice) {
+                        try {
+                            const fallbackResponse = await this.requestAudio(candidateModel, prompt, undefined);
+                            inlineAudio = extractInlineAudio(fallbackResponse);
+                            if (inlineAudio)
+                                break;
+                        }
+                        catch (fallbackErr) {
+                            lastError = fallbackErr;
+                        }
+                    }
+                }
             }
             if (!inlineAudio) {
+                if (lastError) {
+                    console.error("Falha ao gerar áudio com Gemini após tentativas:", lastError);
+                }
                 return null;
             }
             const rawBuffer = Buffer.from(inlineAudio.base64, "base64");

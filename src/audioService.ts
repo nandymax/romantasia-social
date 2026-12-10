@@ -72,9 +72,18 @@ export function buildRhysandVoiceProfile(options: VoiceContextOptions = {}): str
   ];
 
   const moodLower = (options.mood || "").toLowerCase();
-  if (moodLower.includes("provoc") || moodLower.includes("irônic") || moodLower.includes("ironic") || moodLower.includes("brinc")) {
+  if (
+    moodLower.includes("provoc") ||
+    moodLower.includes("irônic") ||
+    moodLower.includes("ironic") ||
+    moodLower.includes("brinc")
+  ) {
     traits.push("com leve ironia e confiança descontraída");
-  } else if (moodLower.includes("intens") || moodLower.includes("protet") || moodLower.includes("profund")) {
+  } else if (
+    moodLower.includes("intens") ||
+    moodLower.includes("protet") ||
+    moodLower.includes("profund")
+  ) {
     traits.push("com intensidade contida, firmeza e calor");
   } else {
     traits.push("com serenidade e presença atenta");
@@ -104,10 +113,16 @@ export class AudioService {
   ) {
     this.model = model;
     this.defaultVoiceName = defaultVoiceName;
-    this.ai = process.env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }) : null;
+    this.ai = process.env.GEMINI_API_KEY
+      ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
+      : null;
   }
 
-  private async requestAudio(prompt: string, voiceName?: string): Promise<unknown> {
+  private async requestAudio(
+    modelName: string,
+    prompt: string,
+    voiceName?: string
+  ): Promise<unknown> {
     if (!this.ai) return null;
 
     const config: Record<string, unknown> = {
@@ -125,7 +140,7 @@ export class AudioService {
     }
 
     return this.ai.models.generateContent({
-      model: this.model,
+      model: modelName,
       contents: prompt,
       config,
     });
@@ -147,28 +162,43 @@ export class AudioService {
       const styleDirection = buildRhysandVoiceProfile(options);
 
       const prompt = [
-        `Interprete ${characterId} (Grão-Senhor da Corte Noturna) lendo exatamente o texto abaixo em português do Brasil.`,
+        `Interprete ${characterId} (Grão-Senhor da Corte Noturna) lendo exatamente o texto abaixo em português.`,
         `Direção vocal: ${styleDirection}.`,
         `Não adicione palavras extras nem comentários; apenas fale o texto:`,
         `"${cleaned}"`,
       ].join("\n");
 
       const chosenVoice = options.voiceName || this.defaultVoiceName;
+      const candidateModels = Array.from(
+        new Set([this.model, "gemini-2.5-flash-tts", "gemini-2.5-flash"].filter(Boolean))
+      );
 
-      let response: unknown = null;
-      try {
-        response = await this.requestAudio(prompt, chosenVoice);
-      } catch {
-        response = await this.requestAudio(prompt, undefined);
-      }
+      let inlineAudio: { base64: string; mimeType: string } | null = null;
+      let lastError: unknown = null;
 
-      let inlineAudio = extractInlineAudio(response);
-      if (!inlineAudio && chosenVoice) {
-        response = await this.requestAudio(prompt, undefined);
-        inlineAudio = extractInlineAudio(response);
+      for (const candidateModel of candidateModels) {
+        try {
+          const response = await this.requestAudio(candidateModel, prompt, chosenVoice);
+          inlineAudio = extractInlineAudio(response);
+          if (inlineAudio) break;
+        } catch (err) {
+          lastError = err;
+          if (chosenVoice) {
+            try {
+              const fallbackResponse = await this.requestAudio(candidateModel, prompt, undefined);
+              inlineAudio = extractInlineAudio(fallbackResponse);
+              if (inlineAudio) break;
+            } catch (fallbackErr) {
+              lastError = fallbackErr;
+            }
+          }
+        }
       }
 
       if (!inlineAudio) {
+        if (lastError) {
+          console.error("Falha ao gerar áudio com Gemini após tentativas:", lastError);
+        }
         return null;
       }
 
