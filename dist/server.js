@@ -11,6 +11,7 @@ const chatService_1 = require("./chatService");
 const stateStore_1 = require("./stateStore");
 const factExtractor_1 = require("./factExtractor");
 const momentMediaService_1 = require("./momentMediaService");
+const mediaUnlock_1 = require("./mediaUnlock");
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path_1.default.resolve(process.cwd(), "public");
 const store = new stateStore_1.StateStore();
@@ -91,21 +92,23 @@ const server = http_1.default.createServer(async (req, res) => {
                 period,
                 pointsEarned: 15,
             });
-            const momentMedia = mediaService.buildPayload("rhysand", turn.momentResult);
-            store.save(engine.getState());
+            const currentState = engine.getState();
+            const momentMedia = (0, mediaUnlock_1.buildUnlockedMedia)(mediaService, "rhysand", turn.momentResult, currentState.friendshipPoints, turn.reply);
+            store.save(currentState);
             return sendJson(res, 200, {
                 reply: turn.reply,
                 moment: momentMedia,
                 extractedFacts,
-                state: engine.getState(),
+                state: currentState,
             });
         }
         // 3. Reiniciar memória de teste
         if (req.method === "POST" && url.pathname === "/api/reset") {
             const engine = new memoryEngine_1.MemoryEngine({ characterId: "rhysand", userName: "Fernanda" });
             engine.addFact("Gosta de romantasia e de histórias com noites estreladas.");
-            store.save(engine.getState());
-            return sendJson(res, 200, { ok: true, state: engine.getState() });
+            const resetState = engine.getState();
+            store.save(resetState);
+            return sendJson(res, 200, { ok: true, state: resetState });
         }
         // 4. Servir arquivos estáticos de public/
         const requestedPath = url.pathname === "/" ? "/index.html" : url.pathname;
@@ -120,6 +123,8 @@ const server = http_1.default.createServer(async (req, res) => {
                 ".json": "application/json; charset=utf-8",
                 ".png": "image/png",
                 ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".webp": "image/webp",
                 ".mp4": "video/mp4",
             };
             res.writeHead(200, { "Content-Type": mimeTypes[ext] ?? "application/octet-stream" });
