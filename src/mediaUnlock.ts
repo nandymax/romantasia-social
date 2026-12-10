@@ -16,17 +16,20 @@ export interface MediaUnlockPayload {
   audioUnlocked: boolean;
   audioRequiredPoints: number;
   audioScript: string | null;
+  audioUrl: string | null;
   autoMilestone: {
     triggered: MilestoneAutoType;
     message: string | null;
     imageUrl: string | null;
     audioScript: string | null;
+    audioUrl: string | null;
   };
   randomDrop: {
     type: RandomDropType;
     label: string;
     caption: string;
     audioScript: string | null;
+    audioUrl: string | null;
     videoUrl: string | null;
     posterUrl: string;
   };
@@ -104,7 +107,10 @@ function getBaseMediaRecord(
     : {};
 }
 
-function rollRandomDrop(cleanedReply: string): MediaUnlockPayload["randomDrop"] {
+function rollRandomDrop(
+  cleanedReply: string,
+  generatedAudioUrl: string | null
+): MediaUnlockPayload["randomDrop"] {
   const roll = Math.random();
 
   if (roll < 0.25 && cleanedReply.length > 0) {
@@ -114,6 +120,7 @@ function rollRandomDrop(cleanedReply: string): MediaUnlockPayload["randomDrop"] 
       label: pick.label,
       caption: pick.caption,
       audioScript: cleanedReply,
+      audioUrl: generatedAudioUrl,
       videoUrl: null,
       posterUrl: "/rhysand-avatar.jpeg",
     };
@@ -126,6 +133,7 @@ function rollRandomDrop(cleanedReply: string): MediaUnlockPayload["randomDrop"] 
       label: pick.label,
       caption: pick.caption,
       audioScript: null,
+      audioUrl: null,
       videoUrl: pick.url,
       posterUrl: "/rhysand-avatar.jpeg",
     };
@@ -136,6 +144,7 @@ function rollRandomDrop(cleanedReply: string): MediaUnlockPayload["randomDrop"] 
     label: "Apenas texto",
     caption: "",
     audioScript: null,
+    audioUrl: null,
     videoUrl: null,
     posterUrl: "/rhysand-avatar.jpeg",
   };
@@ -147,7 +156,8 @@ export function buildUnlockedMedia(
   momentResult: unknown,
   friendshipPoints: number,
   replyText: string,
-  previousPoints = 0
+  previousPoints = 0,
+  generatedAudioUrl: string | null = null
 ): MediaUnlockPayload {
   const base = getBaseMediaRecord(mediaService, characterId, momentResult);
 
@@ -174,6 +184,7 @@ export function buildUnlockedMedia(
   const imageUrl = imageUnlocked ? "/rhysand-avatar.jpeg" : null;
   const cleanedReply = (replyText ?? "").replace(/\s+/g, " ").trim();
   const audioScript = audioUnlocked && cleanedReply.length > 0 ? cleanedReply : null;
+  const audioUrl = audioUnlocked ? generatedAudioUrl : null;
 
   const crossedAudio = safePrevPoints < AUDIO_UNLOCK_POINTS && safePoints >= AUDIO_UNLOCK_POINTS;
   const crossedImage = safePrevPoints < IMAGE_UNLOCK_POINTS && safePoints >= IMAGE_UNLOCK_POINTS;
@@ -183,6 +194,7 @@ export function buildUnlockedMedia(
     message: null,
     imageUrl: null,
     audioScript: null,
+    audioUrl: null,
   };
 
   if (crossedAudio) {
@@ -191,6 +203,7 @@ export function buildUnlockedMedia(
       message: `Rhysand alcançou ${safePoints} pts e enviou um áudio automaticamente.`,
       imageUrl,
       audioScript: cleanedReply || "As sombras de Velaris sussurram o seu nome esta noite.",
+      audioUrl: generatedAudioUrl,
     };
   } else if (crossedImage) {
     autoMilestone = {
@@ -198,10 +211,11 @@ export function buildUnlockedMedia(
       message: `Rhysand alcançou ${safePoints} pts e enviou uma imagem automaticamente.`,
       imageUrl: "/rhysand-avatar.jpeg",
       audioScript: null,
+      audioUrl: null,
     };
   }
 
-  const randomDrop = rollRandomDrop(cleanedReply);
+  const randomDrop = rollRandomDrop(cleanedReply, generatedAudioUrl);
 
   let nextUnlock: MediaUnlockPayload["nextUnlock"] = null;
   if (!imageUnlocked) {
@@ -231,6 +245,7 @@ export function buildUnlockedMedia(
     audioUnlocked,
     audioRequiredPoints: AUDIO_UNLOCK_POINTS,
     audioScript,
+    audioUrl,
     autoMilestone,
     randomDrop,
     nextUnlock,

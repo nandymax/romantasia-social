@@ -7,6 +7,7 @@ import { StateStore } from "./stateStore";
 import { FactExtractor } from "./factExtractor";
 import { MomentMediaService } from "./momentMediaService";
 import { buildUnlockedMedia } from "./mediaUnlock";
+import { AudioService } from "./audioService";
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.resolve(process.cwd(), "public");
@@ -15,6 +16,7 @@ const store = new StateStore();
 const chat = new ChatService();
 const extractor = new FactExtractor();
 const mediaService = new MomentMediaService();
+const audioService = new AudioService();
 
 function getEngine(characterId = "rhysand", userName = "Fernanda"): MemoryEngine {
   const engine = new MemoryEngine({ characterId, userName });
@@ -49,6 +51,18 @@ function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
     });
     req.on("error", reject);
   });
+}
+
+function extractMoodFromMoment(momentResult: unknown): string {
+  if (!momentResult || typeof momentResult !== "object") return "";
+  const record = momentResult as Record<string, unknown>;
+  for (const key of ["mood", "tone", "atmosphere"]) {
+    const val = record[key];
+    if (typeof val === "string" && val.trim()) {
+      return val.trim();
+    }
+  }
+  return "";
 }
 
 const server = http.createServer(async (req, res) => {
@@ -100,13 +114,25 @@ const server = http.createServer(async (req, res) => {
       });
 
       const currentState = engine.getState();
+      const shouldTryAudio = currentState.friendshipPoints >= 60;
+      const moodText = extractMoodFromMoment(turn.momentResult);
+
+      const generatedAudioUrl = shouldTryAudio
+        ? await audioService.generateVoiceWav(turn.reply, "rhysand", {
+            mood: moodText,
+            period,
+            friendshipPoints: currentState.friendshipPoints,
+          })
+        : null;
+
       const momentMedia = buildUnlockedMedia(
         mediaService,
         "rhysand",
         turn.momentResult,
         currentState.friendshipPoints,
         turn.reply,
-        previousPoints
+        previousPoints,
+        generatedAudioUrl
       );
 
       store.save(currentState);
@@ -145,6 +171,9 @@ const server = http.createServer(async (req, res) => {
         ".jpeg": "image/jpeg",
         ".webp": "image/webp",
         ".mp4": "video/mp4",
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".ogg": "audio/ogg",
       };
       res.writeHead(200, { "Content-Type": mimeTypes[ext] ?? "application/octet-stream" });
       fs.createReadStream(filePath).pipe(res);

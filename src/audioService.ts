@@ -1,0 +1,189 @@
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+import { GoogleGenAI } from "@google/genai";
+
+const AUDIO_DIR = path.resolve(process.cwd(), "public", "audio");
+
+export interface VoiceContextOptions {
+  voiceName?: string;
+  mood?: string;
+  period?: string;
+  friendshipPoints?: number;
+  stylePrompt?: string;
+}
+
+function wrapPcmInWav(pcmBuffer: Buffer, sampleRate = 24000, channels = 1, bitDepth = 16): Buffer {
+  const byteRate = (sampleRate * channels * bitDepth) / 8;
+  const blockAlign = (channels * bitDepth) / 8;
+  const dataSize = pcmBuffer.length;
+  const header = Buffer.alloc(44);
+
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitDepth, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(dataSize, 40);
+
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+function extractInlineAudio(response: unknown): { base64: string; mimeType: string } | null {
+  const resObj = response as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{
+          inlineData?: { data?: string; mimeType?: string };
+        }>;
+      };
+    }>;
+  };
+
+  const parts = resObj.candidates?.[0]?.content?.parts ?? [];
+  for (const part of parts) {
+    const inline = part.inlineData;
+    if (inline?.data && typeof inline.data === "string") {
+      return {
+        base64: inline.data,
+        mimeType: inline.mimeType || "audio/pcm",
+      };
+    }
+  }
+  return null;
+}
+
+export function buildRhysandVoiceProfile(options: VoiceContextOptions = {}): string {
+  if (options.stylePrompt && options.stylePrompt.trim()) {
+    return options.stylePrompt.trim();
+  }
+
+  const traits: string[] = [
+    "voz masculina grave, aveludada e controlada",
+    "ritmo calmo, pausado e seguro, sem pressa",
+    "tom natural e magnético, evitando exagero teatral",
+  ];
+
+  const moodLower = (options.mood || "").toLowerCase();
+  if (moodLower.includes("provoc") || moodLower.includes("irônic") || moodLower.includes("ironic") || moodLower.includes("brinc")) {
+    traits.push("com leve ironia e confiança descontraída");
+  } else if (moodLower.includes("intens") || moodLower.includes("protet") || moodLower.includes("profund")) {
+    traits.push("com intensidade contida, firmeza e calor");
+  } else {
+    traits.push("com serenidade e presença atenta");
+  }
+
+  if (options.period === "night") {
+    traits.push("falando em tom noturno, suave e recolhido");
+  } else if (options.period === "morning") {
+    traits.push("com clareza tranquila de início de manhã");
+  }
+
+  if (typeof options.friendshipPoints === "number" && options.friendshipPoints >= 60) {
+    traits.push("com proximidade íntima e naturalidade de quem já compartilha um laço");
+  }
+
+  return traits.join(", ");
+}
+
+export class AudioService {
+  private ai: GoogleGenAI | null;
+  private model: string;
+  private defaultVoiceName: string;
+
+  constructor(
+    model = process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash",
+    defaultVoiceName = process.env.GEMINI_VOICE_NAME || "Charon"
+  ) {
+    this.model = model;
+    this.defaultVoiceName = defaultVoiceName;
+    this.ai = process.env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }) : null;
+  }
+
+  private async requestAudio(prompt: string, voiceName?: string): Promise<unknown> {
+    if (!this.ai) return null;
+
+    const config: Record<string, unknown> = {
+      responseModalities: ["AUDIO"],
+    };
+
+    if (voiceName) {
+      config.speechConfig = {
+        voiceConfig: {
+          prebuiltVoiceConfig: {
+            voiceName,
+          },
+        },
+      };
+    }
+
+    return this.ai.models.generateContent({
+      model: this.model,
+      contents: prompt,
+      config,
+    });
+  }
+
+  async generateVoiceWav(
+    text: string,
+    characterId = "rhysand",
+    options: VoiceContextOptions = {}
+  ): Promise<string | null> {
+    const cleaned = (text || "").replace(/\s+/g, " ").trim();
+    if (!cleaned || !this.ai) {
+      return null;
+    }
+
+    try {
+      fs.mkdirSync(AUDIO_DIR, { recursive: true });
+
+      const styleDirection = buildRhysandVoiceProfile(options);
+
+      const prompt = [
+        `Interprete ${characterId} (Grão-Senhor da Corte Noturna) lendo exatamente o texto abaixo em português do Brasil.`,
+        `Direção vocal: ${styleDirection}.`,
+        `Não adicione palavras extras nem comentários; apenas fale o texto:`,
+        `"${cleaned}"`,
+      ].join("\n");
+
+      const chosenVoice = options.voiceName || this.defaultVoiceName;
+
+      let response: unknown = null;
+      try {
+        response = await this.requestAudio(prompt, chosenVoice);
+      } catch {
+        response = await this.requestAudio(prompt, undefined);
+      }
+
+      let inlineAudio = extractInlineAudio(response);
+      if (!inlineAudio && chosenVoice) {
+        response = await this.requestAudio(prompt, undefined);
+        inlineAudio = extractInlineAudio(response);
+      }
+
+      if (!inlineAudio) {
+        return null;
+      }
+
+      const rawBuffer = Buffer.from(inlineAudio.base64, "base64");
+      const isWav = inlineAudio.mimeType.toLowerCase().includes("wav");
+      const finalBuffer = isWav ? rawBuffer : wrapPcmInWav(rawBuffer, 24000, 1, 16);
+
+      const fileName = `${characterId}-${Date.now()}-${crypto.randomBytes(3).toString("hex")}.wav`;
+      const fullPath = path.join(AUDIO_DIR, fileName);
+      fs.writeFileSync(fullPath, finalBuffer);
+
+      return `/audio/${fileName}`;
+    } catch (err) {
+      console.error("Falha ao gerar arquivo .wav com Gemini:", err);
+      return null;
+    }
+  }
+}

@@ -54,7 +54,7 @@ function getBaseMediaRecord(mediaService, characterId, momentResult) {
         ? momentResult
         : {};
 }
-function rollRandomDrop(cleanedReply) {
+function rollRandomDrop(cleanedReply, generatedAudioUrl) {
     const roll = Math.random();
     if (roll < 0.25 && cleanedReply.length > 0) {
         const pick = AUDIO_NOTES[Math.floor(Math.random() * AUDIO_NOTES.length)];
@@ -63,6 +63,7 @@ function rollRandomDrop(cleanedReply) {
             label: pick.label,
             caption: pick.caption,
             audioScript: cleanedReply,
+            audioUrl: generatedAudioUrl,
             videoUrl: null,
             posterUrl: "/rhysand-avatar.jpeg",
         };
@@ -74,6 +75,7 @@ function rollRandomDrop(cleanedReply) {
             label: pick.label,
             caption: pick.caption,
             audioScript: null,
+            audioUrl: null,
             videoUrl: pick.url,
             posterUrl: "/rhysand-avatar.jpeg",
         };
@@ -83,11 +85,12 @@ function rollRandomDrop(cleanedReply) {
         label: "Apenas texto",
         caption: "",
         audioScript: null,
+        audioUrl: null,
         videoUrl: null,
         posterUrl: "/rhysand-avatar.jpeg",
     };
 }
-function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipPoints, replyText, previousPoints = 0) {
+function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipPoints, replyText, previousPoints = 0, generatedAudioUrl = null) {
     const base = getBaseMediaRecord(mediaService, characterId, momentResult);
     const channel = readStringField(base, ["channel", "mediaChannel"], "chat_video");
     const period = readStringField(base, ["period", "timePeriod"], "night");
@@ -101,6 +104,7 @@ function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipP
     const imageUrl = imageUnlocked ? "/rhysand-avatar.jpeg" : null;
     const cleanedReply = (replyText ?? "").replace(/\s+/g, " ").trim();
     const audioScript = audioUnlocked && cleanedReply.length > 0 ? cleanedReply : null;
+    const audioUrl = audioUnlocked ? generatedAudioUrl : null;
     const crossedAudio = safePrevPoints < AUDIO_UNLOCK_POINTS && safePoints >= AUDIO_UNLOCK_POINTS;
     const crossedImage = safePrevPoints < IMAGE_UNLOCK_POINTS && safePoints >= IMAGE_UNLOCK_POINTS;
     let autoMilestone = {
@@ -108,6 +112,7 @@ function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipP
         message: null,
         imageUrl: null,
         audioScript: null,
+        audioUrl: null,
     };
     if (crossedAudio) {
         autoMilestone = {
@@ -115,6 +120,7 @@ function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipP
             message: `Rhysand alcançou ${safePoints} pts e enviou um áudio automaticamente.`,
             imageUrl,
             audioScript: cleanedReply || "As sombras de Velaris sussurram o seu nome esta noite.",
+            audioUrl: generatedAudioUrl,
         };
     }
     else if (crossedImage) {
@@ -123,9 +129,10 @@ function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipP
             message: `Rhysand alcançou ${safePoints} pts e enviou uma imagem automaticamente.`,
             imageUrl: "/rhysand-avatar.jpeg",
             audioScript: null,
+            audioUrl: null,
         };
     }
-    const randomDrop = rollRandomDrop(cleanedReply);
+    const randomDrop = rollRandomDrop(cleanedReply, generatedAudioUrl);
     let nextUnlock = null;
     if (!imageUnlocked) {
         nextUnlock = {
@@ -154,6 +161,7 @@ function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipP
         audioUnlocked,
         audioRequiredPoints: AUDIO_UNLOCK_POINTS,
         audioScript,
+        audioUrl,
         autoMilestone,
         randomDrop,
         nextUnlock,

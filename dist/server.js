@@ -12,12 +12,14 @@ const stateStore_1 = require("./stateStore");
 const factExtractor_1 = require("./factExtractor");
 const momentMediaService_1 = require("./momentMediaService");
 const mediaUnlock_1 = require("./mediaUnlock");
+const audioService_1 = require("./audioService");
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path_1.default.resolve(process.cwd(), "public");
 const store = new stateStore_1.StateStore();
 const chat = new chatService_1.ChatService();
 const extractor = new factExtractor_1.FactExtractor();
 const mediaService = new momentMediaService_1.MomentMediaService();
+const audioService = new audioService_1.AudioService();
 function getEngine(characterId = "rhysand", userName = "Fernanda") {
     const engine = new memoryEngine_1.MemoryEngine({ characterId, userName });
     const saved = store.load(characterId, userName);
@@ -52,6 +54,18 @@ function readBody(req) {
         });
         req.on("error", reject);
     });
+}
+function extractMoodFromMoment(momentResult) {
+    if (!momentResult || typeof momentResult !== "object")
+        return "";
+    const record = momentResult;
+    for (const key of ["mood", "tone", "atmosphere"]) {
+        const val = record[key];
+        if (typeof val === "string" && val.trim()) {
+            return val.trim();
+        }
+    }
+    return "";
 }
 const server = http_1.default.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://localhost:${PORT}`);
@@ -94,7 +108,16 @@ const server = http_1.default.createServer(async (req, res) => {
                 pointsEarned: 15,
             });
             const currentState = engine.getState();
-            const momentMedia = (0, mediaUnlock_1.buildUnlockedMedia)(mediaService, "rhysand", turn.momentResult, currentState.friendshipPoints, turn.reply, previousPoints);
+            const shouldTryAudio = currentState.friendshipPoints >= 60;
+            const moodText = extractMoodFromMoment(turn.momentResult);
+            const generatedAudioUrl = shouldTryAudio
+                ? await audioService.generateVoiceWav(turn.reply, "rhysand", {
+                    mood: moodText,
+                    period,
+                    friendshipPoints: currentState.friendshipPoints,
+                })
+                : null;
+            const momentMedia = (0, mediaUnlock_1.buildUnlockedMedia)(mediaService, "rhysand", turn.momentResult, currentState.friendshipPoints, turn.reply, previousPoints, generatedAudioUrl);
             store.save(currentState);
             return sendJson(res, 200, {
                 reply: turn.reply,
@@ -127,6 +150,9 @@ const server = http_1.default.createServer(async (req, res) => {
                 ".jpeg": "image/jpeg",
                 ".webp": "image/webp",
                 ".mp4": "video/mp4",
+                ".mp3": "audio/mpeg",
+                ".wav": "audio/wav",
+                ".ogg": "audio/ogg",
             };
             res.writeHead(200, { "Content-Type": mimeTypes[ext] ?? "application/octet-stream" });
             fs_1.default.createReadStream(filePath).pipe(res);

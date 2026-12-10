@@ -207,6 +207,12 @@
       cursor: pointer;
     }
 
+    .audio-player {
+      margin-top: 8px;
+      width: 100%;
+      height: 36px;
+    }
+
     .drop-card {
       margin-top: 10px;
       padding: 10px;
@@ -444,8 +450,6 @@
     const avatarModal = document.getElementById("avatarModal");
     const avatarModalImg = document.getElementById("avatarModalImg");
 
-    let latestAudioScript = null;
-
     function toggleAvatarZoom(forceState, customSrc) {
       const shouldOpen =
         typeof forceState === "boolean"
@@ -515,6 +519,27 @@
       window.speechSynthesis.onvoiceschanged = () => pickPortugueseVoice();
     }
 
+    function createAudioElement(audioUrl, fallbackText, autoPlay = false) {
+      if (audioUrl) {
+        const audio = document.createElement("audio");
+        audio.className = "audio-player";
+        audio.controls = true;
+        audio.autoplay = autoPlay;
+        audio.src = audioUrl;
+        return audio;
+      }
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "audio-btn";
+      btn.textContent = "🔊 Ouvir voz (síntese local)";
+      btn.addEventListener("click", () => speakReply(fallbackText, false));
+      if (autoPlay && fallbackText) {
+        speakReply(fallbackText, true);
+      }
+      return btn;
+    }
+
     function appendMessage(role, text) {
       const div = document.createElement("div");
       div.className = `msg ${role}`;
@@ -551,14 +576,8 @@
         box.appendChild(img);
       }
 
-      if (autoMilestone.triggered === "audio" && autoMilestone.audioScript) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "audio-btn";
-        btn.textContent = "🔊 Ouvir áudio enviado automaticamente";
-        btn.addEventListener("click", () => speakReply(autoMilestone.audioScript, false));
-        box.appendChild(btn);
-        speakReply(autoMilestone.audioScript, true);
+      if (autoMilestone.triggered === "audio" && (autoMilestone.audioUrl || autoMilestone.audioScript)) {
+        box.appendChild(createAudioElement(autoMilestone.audioUrl, autoMilestone.audioScript, true));
       }
 
       messagesEl.appendChild(box);
@@ -602,71 +621,89 @@
 
     function renderMoment(moment) {
       if (!moment) return;
-      latestAudioScript = moment.audioScript || null;
 
-      let mediaHtml = "";
+      momentBoxEl.innerHTML = "";
+
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = `${moment.channel} • ${moment.period}`;
+      momentBoxEl.appendChild(badge);
+
+      const sceneP = document.createElement("p");
+      sceneP.style.marginBottom = "6px";
+      const sceneStrong = document.createElement("strong");
+      sceneStrong.textContent = moment.scene;
+      sceneP.appendChild(sceneStrong);
+      momentBoxEl.appendChild(sceneP);
+
+      const moodP = document.createElement("p");
+      moodP.style.fontSize = "0.8rem";
+      moodP.style.color = "var(--muted)";
+      moodP.textContent = `Clima: ${moment.mood}`;
+      momentBoxEl.appendChild(moodP);
+
       if (moment.imageUnlocked && moment.imageUrl) {
-        mediaHtml += `<img class="moment-photo" id="momentPhoto" src="${moment.imageUrl}" alt="Cena do momento" title="Clique para ampliar" />`;
+        const photo = document.createElement("img");
+        photo.className = "moment-photo";
+        photo.src = moment.imageUrl;
+        photo.alt = "Cena do momento";
+        photo.title = "Clique para ampliar";
+        photo.addEventListener("click", () => toggleAvatarZoom(true, moment.imageUrl));
+        momentBoxEl.appendChild(photo);
       } else {
-        mediaHtml += `<div class="locked-tag">Imagem automática em ${moment.imageRequiredPoints} pts.</div>`;
+        const lockImg = document.createElement("div");
+        lockImg.className = "locked-tag";
+        lockImg.textContent = `Imagem automática em ${moment.imageRequiredPoints} pts.`;
+        momentBoxEl.appendChild(lockImg);
       }
 
       if (moment.audioUnlocked) {
-        mediaHtml += `<button class="audio-btn" id="playAudioBtn" type="button">🔊 Ouvir voz de Rhysand</button>`;
+        momentBoxEl.appendChild(createAudioElement(moment.audioUrl, moment.audioScript, false));
       } else {
-        mediaHtml += `<div class="locked-tag">Áudio automático em ${moment.audioRequiredPoints} pts.</div>`;
+        const lockAudio = document.createElement("div");
+        lockAudio.className = "locked-tag";
+        lockAudio.textContent = `Áudio automático em ${moment.audioRequiredPoints} pts.`;
+        momentBoxEl.appendChild(lockAudio);
       }
 
       const drop = moment.randomDrop;
-      if (drop && drop.type === "audio" && drop.audioScript) {
-        mediaHtml += `
-          <div class="drop-card">
-            <span class="badge">Envio aleatório • Áudio</span>
-            <p style="font-size: 0.85rem;"><strong>${drop.label}</strong></p>
-            <p style="font-size: 0.78rem; color: var(--muted); margin-top: 2px;">${drop.caption}</p>
-            <button class="audio-btn" id="playRandomAudioBtn" type="button">🎧 Reproduzir áudio enviado</button>
-          </div>
+      if (drop && drop.type === "audio" && (drop.audioUrl || drop.audioScript)) {
+        const dropCard = document.createElement("div");
+        dropCard.className = "drop-card";
+        dropCard.innerHTML = `
+          <span class="badge">Envio aleatório • Áudio</span>
+          <p style="font-size: 0.85rem;"><strong>${drop.label}</strong></p>
+          <p style="font-size: 0.78rem; color: var(--muted); margin-top: 2px;">${drop.caption}</p>
         `;
+        dropCard.appendChild(createAudioElement(drop.audioUrl, drop.audioScript, false));
+        momentBoxEl.appendChild(dropCard);
       } else if (drop && drop.type === "video" && drop.videoUrl) {
-        mediaHtml += `
-          <div class="drop-card">
-            <span class="badge">Envio aleatório • Vídeo</span>
-            <p style="font-size: 0.85rem;"><strong>${drop.label}</strong></p>
-            <p style="font-size: 0.78rem; color: var(--muted); margin-top: 2px;">${drop.caption}</p>
-            <video class="moment-video" id="randomVideoEl" src="${drop.videoUrl}" poster="${drop.posterUrl || "/rhysand-avatar.jpeg"}" controls playsinline></video>
-            <div class="locked-tag" id="videoFallbackNote" style="display:none;">Arquivo de vídeo ainda não adicionado em public/moments/.</div>
-          </div>
+        const dropCard = document.createElement("div");
+        dropCard.className = "drop-card";
+        dropCard.innerHTML = `
+          <span class="badge">Envio aleatório • Vídeo</span>
+          <p style="font-size: 0.85rem;"><strong>${drop.label}</strong></p>
+          <p style="font-size: 0.78rem; color: var(--muted); margin-top: 2px;">${drop.caption}</p>
         `;
-      }
+        const video = document.createElement("video");
+        video.className = "moment-video";
+        video.src = drop.videoUrl;
+        video.poster = drop.posterUrl || "/rhysand-avatar.jpeg";
+        video.controls = true;
+        video.playsInline = true;
 
-      momentBoxEl.innerHTML = `
-        <span class="badge">${moment.channel} • ${moment.period}</span>
-        <p style="margin-bottom: 6px;"><strong>${moment.scene}</strong></p>
-        <p style="font-size: 0.8rem; color: var(--muted);">Clima: ${moment.mood}</p>
-        ${mediaHtml}
-      `;
+        const fallbackNote = document.createElement("div");
+        fallbackNote.className = "locked-tag";
+        fallbackNote.style.display = "none";
+        fallbackNote.textContent = "Arquivo de vídeo ainda não adicionado em public/moments/.";
 
-      const photoEl = document.getElementById("momentPhoto");
-      if (photoEl && moment.imageUrl) {
-        photoEl.addEventListener("click", () => toggleAvatarZoom(true, moment.imageUrl));
-      }
-
-      const audioBtnEl = document.getElementById("playAudioBtn");
-      if (audioBtnEl && latestAudioScript) {
-        audioBtnEl.addEventListener("click", () => speakReply(latestAudioScript, false));
-      }
-
-      const randomAudioBtnEl = document.getElementById("playRandomAudioBtn");
-      if (randomAudioBtnEl && drop && drop.audioScript) {
-        randomAudioBtnEl.addEventListener("click", () => speakReply(drop.audioScript, false));
-      }
-
-      const videoEl = document.getElementById("randomVideoEl");
-      const fallbackNote = document.getElementById("videoFallbackNote");
-      if (videoEl && fallbackNote) {
-        videoEl.addEventListener("error", () => {
+        video.addEventListener("error", () => {
           fallbackNote.style.display = "block";
         });
+
+        dropCard.appendChild(video);
+        dropCard.appendChild(fallbackNote);
+        momentBoxEl.appendChild(dropCard);
       }
     }
 
@@ -730,7 +767,6 @@
 
     resetBtn.addEventListener("click", async () => {
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-      latestAudioScript = null;
       const res = await fetch("/api/reset", { method: "POST" });
       const data = await res.json();
       if (data.state) {
