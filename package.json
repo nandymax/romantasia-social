@@ -1,0 +1,25 @@
+{
+  "name": "romantasia-social",
+  "version": "1.0.0",
+  "description": "Rede social interativa com personagens de romantasia dotados de memória relacional via IA e envio contextual de vídeos curtos do dia a dia (\"Momentos\").",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nandymax/romantasia-social.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/nandymax/romantasia-social/issues"
+  },
+  "homepage": "https://github.com/nandymax/romantasia-social#readme",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}
