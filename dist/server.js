@@ -85,6 +85,7 @@ const server = http_1.default.createServer(async (req, res) => {
                 return sendJson(res, 400, { error: "Mensagem vazia." });
             }
             const engine = getEngine();
+            const previousPoints = engine.getState().friendshipPoints;
             const extractedFacts = extractor.extractAndSave(engine, message);
             const turn = await chat.sendMessage({
                 engine,
@@ -93,7 +94,7 @@ const server = http_1.default.createServer(async (req, res) => {
                 pointsEarned: 15,
             });
             const currentState = engine.getState();
-            const momentMedia = (0, mediaUnlock_1.buildUnlockedMedia)(mediaService, "rhysand", turn.momentResult, currentState.friendshipPoints, turn.reply);
+            const momentMedia = (0, mediaUnlock_1.buildUnlockedMedia)(mediaService, "rhysand", turn.momentResult, currentState.friendshipPoints, turn.reply, previousPoints);
             store.save(currentState);
             return sendJson(res, 200, {
                 reply: turn.reply,

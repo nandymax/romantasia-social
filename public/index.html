@@ -106,7 +106,6 @@
       object-position: center top;
       border: 3px solid var(--accent-glow);
       box-shadow: 0 0 40px rgba(124, 92, 255, 0.6);
-      transition: transform 0.22s ease;
     }
 
     .profile-head { display: flex; align-items: center; gap: 12px; }
@@ -131,9 +130,15 @@
 
     .meter-fill {
       height: 100%;
-      width: 20%;
+      width: 10%;
       background: linear-gradient(90deg, var(--accent), var(--accent-glow));
       transition: width 0.35s ease;
+    }
+
+    .next-unlock-hint {
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: var(--accent-glow);
     }
 
     .section-title {
@@ -160,6 +165,74 @@
       background: rgba(124, 92, 255, 0.2);
       color: var(--accent-glow);
       margin-bottom: 6px;
+    }
+
+    .locked-tag {
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      border-left: 2px solid var(--border);
+      padding-left: 8px;
+    }
+
+    .moment-photo {
+      margin-top: 10px;
+      width: 100%;
+      max-height: 170px;
+      object-fit: cover;
+      object-position: center top;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    .moment-video {
+      margin-top: 10px;
+      width: 100%;
+      max-height: 180px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #070911;
+    }
+
+    .audio-btn {
+      margin-top: 10px;
+      width: 100%;
+      background: rgba(124, 92, 255, 0.22);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 0.84rem;
+      cursor: pointer;
+    }
+
+    .drop-card {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(124, 92, 255, 0.12);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+    }
+
+    .chat-auto-media {
+      align-self: flex-start;
+      max-width: 72%;
+      background: rgba(124, 92, 255, 0.14);
+      border: 1px solid rgba(167, 139, 250, 0.4);
+      border-radius: 14px;
+      padding: 12px;
+    }
+
+    .chat-auto-media img {
+      margin-top: 8px;
+      width: 180px;
+      height: 180px;
+      object-fit: cover;
+      object-position: center top;
+      border-radius: 10px;
+      display: block;
+      cursor: pointer;
     }
 
     .facts-list {
@@ -303,6 +376,9 @@
         <div class="meter">
           <div class="meter-fill" id="meterFill"></div>
         </div>
+        <div class="next-unlock-hint" id="nextUnlockHint">
+          Imagem auto em 30 pts • Áudio auto em 60 pts
+        </div>
       </div>
 
       <div class="card">
@@ -310,6 +386,7 @@
         <div class="moment-box" id="momentBox">
           <span class="badge">Aguardando interação</span>
           <p>Envie uma mensagem para ativar o momento do dia em Velaris.</p>
+          <div class="locked-tag">Envio automático em 30 pts (imagem) e 60 pts (áudio).</div>
         </div>
       </div>
 
@@ -355,6 +432,7 @@
     const levelTextEl = document.getElementById("levelText");
     const pointsTextEl = document.getElementById("pointsText");
     const meterFillEl = document.getElementById("meterFill");
+    const nextUnlockHintEl = document.getElementById("nextUnlockHint");
     const chatForm = document.getElementById("chatForm");
     const messageInput = document.getElementById("messageInput");
     const sendBtn = document.getElementById("sendBtn");
@@ -366,27 +444,76 @@
     const avatarModal = document.getElementById("avatarModal");
     const avatarModalImg = document.getElementById("avatarModalImg");
 
-    function toggleAvatarZoom(forceState) {
+    let latestAudioScript = null;
+
+    function toggleAvatarZoom(forceState, customSrc) {
       const shouldOpen =
         typeof forceState === "boolean"
           ? forceState
           : !avatarModal.classList.contains("open");
 
-      if (shouldOpen && avatarImg && avatarImg.style.display !== "none") {
-        avatarModalImg.src = avatarImg.src;
+      const targetSrc = customSrc || (avatarImg ? avatarImg.src : "/rhysand-avatar.jpeg");
+
+      if (shouldOpen && targetSrc) {
+        avatarModalImg.src = targetSrc;
         avatarModal.classList.add("open");
       } else {
         avatarModal.classList.remove("open");
       }
     }
 
-    avatarTrigger.addEventListener("click", () => {
-      toggleAvatarZoom();
-    });
+    avatarTrigger.addEventListener("click", () => toggleAvatarZoom());
+    avatarModal.addEventListener("click", () => toggleAvatarZoom(false));
 
-    avatarModal.addEventListener("click", () => {
-      toggleAvatarZoom(false);
-    });
+    function pickPortugueseVoice() {
+      if (!("speechSynthesis" in window)) return null;
+      const voices = window.speechSynthesis.getVoices() || [];
+      return (
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("pt-br")) ||
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("pt")) ||
+        null
+      );
+    }
+
+    function speakReply(text, silentIfUnavailable = false) {
+      if (!text) return;
+      if (!("speechSynthesis" in window)) {
+        if (!silentIfUnavailable) {
+          appendMessage("system-note", "Este navegador/ambiente não suporta síntese de voz.");
+        }
+        return;
+      }
+
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        const ptVoice = pickPortugueseVoice();
+        if (ptVoice) utterance.voice = ptVoice;
+        utterance.lang = ptVoice?.lang || "pt-BR";
+        utterance.rate = 0.96;
+        utterance.pitch = 0.92;
+
+        utterance.onerror = () => {
+          if (!silentIfUnavailable) {
+            appendMessage(
+              "system-note",
+              "Não foi possível reproduzir áudio neste ambiente (sem motor de voz ativo no sistema)."
+            );
+          }
+        };
+
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        if (!silentIfUnavailable) {
+          appendMessage("system-note", "Erro ao tentar reproduzir a voz.");
+        }
+      }
+    }
+
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+      window.speechSynthesis.onvoiceschanged = () => pickPortugueseVoice();
+    }
 
     function appendMessage(role, text) {
       const div = document.createElement("div");
@@ -396,19 +523,76 @@
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
-    function renderState(state) {
+    function appendAutoMilestoneCard(autoMilestone) {
+      if (!autoMilestone || autoMilestone.triggered === "none") return;
+
+      const box = document.createElement("div");
+      box.className = "chat-auto-media";
+
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent =
+        autoMilestone.triggered === "image"
+          ? "Envio automático • 30 pts"
+          : "Envio automático • 60 pts";
+      box.appendChild(badge);
+
+      const p = document.createElement("p");
+      p.style.fontSize = "0.86rem";
+      p.textContent = autoMilestone.message || "Novo envio automático liberado.";
+      box.appendChild(p);
+
+      if (autoMilestone.triggered === "image" && autoMilestone.imageUrl) {
+        const img = document.createElement("img");
+        img.src = autoMilestone.imageUrl;
+        img.alt = "Imagem enviada automaticamente por Rhysand";
+        img.title = "Clique para ampliar";
+        img.addEventListener("click", () => toggleAvatarZoom(true, autoMilestone.imageUrl));
+        box.appendChild(img);
+      }
+
+      if (autoMilestone.triggered === "audio" && autoMilestone.audioScript) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "audio-btn";
+        btn.textContent = "🔊 Ouvir áudio enviado automaticamente";
+        btn.addEventListener("click", () => speakReply(autoMilestone.audioScript, false));
+        box.appendChild(btn);
+        speakReply(autoMilestone.audioScript, true);
+      }
+
+      messagesEl.appendChild(box);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function renderProgress(state, moment) {
       levelTextEl.textContent = `Nível ${state.friendshipLevel}/5`;
       pointsTextEl.textContent = `${state.friendshipPoints} pts`;
-      const pct = Math.min(100, Math.max(10, (state.friendshipPoints % 100) || (state.friendshipLevel * 20)));
+      const pct = Math.min(100, Math.max(8, state.friendshipPoints));
       meterFillEl.style.width = `${pct}%`;
 
+      if (moment && moment.nextUnlock) {
+        nextUnlockHintEl.textContent = `Próximo envio auto: ${moment.nextUnlock.label} em ${moment.nextUnlock.pointsRequired} pts (faltam ${moment.nextUnlock.pointsRemaining})`;
+      } else if (state.friendshipPoints >= 60) {
+        nextUnlockHintEl.textContent = "Envios automáticos de 30 e 60 pts já liberados";
+      } else {
+        nextUnlockHintEl.textContent = "Imagem auto em 30 pts • Áudio auto em 60 pts";
+      }
+    }
+
+    function renderFacts(facts) {
       factsListEl.innerHTML = "";
-      (state.facts || []).forEach((f) => {
+      (facts || []).forEach((f) => {
         const text = typeof f === "string" ? f : (f.text || f.content || f.fact || JSON.stringify(f));
         const li = document.createElement("li");
         li.textContent = text;
         factsListEl.appendChild(li);
       });
+    }
+
+    function renderState(state) {
+      renderProgress(state, null);
+      renderFacts(state.facts);
 
       messagesEl.innerHTML = "";
       (state.recentMessages || []).forEach((turn) => {
@@ -418,11 +602,72 @@
 
     function renderMoment(moment) {
       if (!moment) return;
+      latestAudioScript = moment.audioScript || null;
+
+      let mediaHtml = "";
+      if (moment.imageUnlocked && moment.imageUrl) {
+        mediaHtml += `<img class="moment-photo" id="momentPhoto" src="${moment.imageUrl}" alt="Cena do momento" title="Clique para ampliar" />`;
+      } else {
+        mediaHtml += `<div class="locked-tag">Imagem automática em ${moment.imageRequiredPoints} pts.</div>`;
+      }
+
+      if (moment.audioUnlocked) {
+        mediaHtml += `<button class="audio-btn" id="playAudioBtn" type="button">🔊 Ouvir voz de Rhysand</button>`;
+      } else {
+        mediaHtml += `<div class="locked-tag">Áudio automático em ${moment.audioRequiredPoints} pts.</div>`;
+      }
+
+      const drop = moment.randomDrop;
+      if (drop && drop.type === "audio" && drop.audioScript) {
+        mediaHtml += `
+          <div class="drop-card">
+            <span class="badge">Envio aleatório • Áudio</span>
+            <p style="font-size: 0.85rem;"><strong>${drop.label}</strong></p>
+            <p style="font-size: 0.78rem; color: var(--muted); margin-top: 2px;">${drop.caption}</p>
+            <button class="audio-btn" id="playRandomAudioBtn" type="button">🎧 Reproduzir áudio enviado</button>
+          </div>
+        `;
+      } else if (drop && drop.type === "video" && drop.videoUrl) {
+        mediaHtml += `
+          <div class="drop-card">
+            <span class="badge">Envio aleatório • Vídeo</span>
+            <p style="font-size: 0.85rem;"><strong>${drop.label}</strong></p>
+            <p style="font-size: 0.78rem; color: var(--muted); margin-top: 2px;">${drop.caption}</p>
+            <video class="moment-video" id="randomVideoEl" src="${drop.videoUrl}" poster="${drop.posterUrl || "/rhysand-avatar.jpeg"}" controls playsinline></video>
+            <div class="locked-tag" id="videoFallbackNote" style="display:none;">Arquivo de vídeo ainda não adicionado em public/moments/.</div>
+          </div>
+        `;
+      }
+
       momentBoxEl.innerHTML = `
         <span class="badge">${moment.channel} • ${moment.period}</span>
         <p style="margin-bottom: 6px;"><strong>${moment.scene}</strong></p>
-        <p style="font-size: 0.8rem; color: var(--muted);">Clima: ${moment.mood} • Mídia: ${moment.videoSource}</p>
+        <p style="font-size: 0.8rem; color: var(--muted);">Clima: ${moment.mood}</p>
+        ${mediaHtml}
       `;
+
+      const photoEl = document.getElementById("momentPhoto");
+      if (photoEl && moment.imageUrl) {
+        photoEl.addEventListener("click", () => toggleAvatarZoom(true, moment.imageUrl));
+      }
+
+      const audioBtnEl = document.getElementById("playAudioBtn");
+      if (audioBtnEl && latestAudioScript) {
+        audioBtnEl.addEventListener("click", () => speakReply(latestAudioScript, false));
+      }
+
+      const randomAudioBtnEl = document.getElementById("playRandomAudioBtn");
+      if (randomAudioBtnEl && drop && drop.audioScript) {
+        randomAudioBtnEl.addEventListener("click", () => speakReply(drop.audioScript, false));
+      }
+
+      const videoEl = document.getElementById("randomVideoEl");
+      const fallbackNote = document.getElementById("videoFallbackNote");
+      if (videoEl && fallbackNote) {
+        videoEl.addEventListener("error", () => {
+          fallbackNote.style.display = "block";
+        });
+      }
     }
 
     async function loadInitialState() {
@@ -462,17 +707,18 @@
         }
 
         appendMessage("assistant", data.reply);
+        appendAutoMilestoneCard(data.moment?.autoMilestone);
         renderMoment(data.moment);
+
+        if (data.moment?.randomDrop?.type === "audio") {
+          appendMessage("system-note", `🎧 Rhysand enviou um áudio (${data.moment.randomDrop.label}).`);
+        } else if (data.moment?.randomDrop?.type === "video") {
+          appendMessage("system-note", `🎬 Rhysand enviou um vídeo (${data.moment.randomDrop.label}).`);
+        }
+
         if (data.state) {
-          levelTextEl.textContent = `Nível ${data.state.friendshipLevel}/5`;
-          pointsTextEl.textContent = `${data.state.friendshipPoints} pts`;
-          factsListEl.innerHTML = "";
-          (data.state.facts || []).forEach((f) => {
-            const fText = typeof f === "string" ? f : (f.text || f.content || f.fact || JSON.stringify(f));
-            const li = document.createElement("li");
-            li.textContent = fText;
-            factsListEl.appendChild(li);
-          });
+          renderProgress(data.state, data.moment);
+          renderFacts(data.state.facts);
         }
       } catch (err) {
         appendMessage("system-note", "Erro de conexão com o servidor.");
@@ -483,9 +729,18 @@
     });
 
     resetBtn.addEventListener("click", async () => {
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      latestAudioScript = null;
       const res = await fetch("/api/reset", { method: "POST" });
       const data = await res.json();
-      if (data.state) renderState(data.state);
+      if (data.state) {
+        renderState(data.state);
+        momentBoxEl.innerHTML = `
+          <span class="badge">Aguardando interação</span>
+          <p>Envie uma mensagem para ativar o momento do dia em Velaris.</p>
+          <div class="locked-tag">Envio automático em 30 pts (imagem) e 60 pts (áudio).</div>
+        `;
+      }
     });
 
     loadInitialState();

@@ -3,6 +3,28 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.buildUnlockedMedia = buildUnlockedMedia;
 const IMAGE_UNLOCK_POINTS = 30;
 const AUDIO_UNLOCK_POINTS = 60;
+const VIDEO_SCENES = [
+    {
+        url: "/moments/velaris-stars.mp4",
+        label: "Vídeo de Velaris",
+        caption: "As luzes da cidade se acendem sob um céu limpo de estrelas.",
+    },
+    {
+        url: "/moments/sidra-terrace.mp4",
+        label: "Clipe da Varanda",
+        caption: "A brisa fria da noite passa pela varanda enquanto o silêncio pesa menos.",
+    },
+];
+const AUDIO_NOTES = [
+    {
+        label: "Nota de voz de Rhysand",
+        caption: "Uma mensagem curta em voz baixa, direto pela ligação mental.",
+    },
+    {
+        label: "Sussurro pela Corte Noturna",
+        caption: "Ele fala como se estivesse ali do outro lado da sala.",
+    },
+];
 function readStringField(record, keys, fallback) {
     for (const key of keys) {
         const value = record[key];
@@ -32,7 +54,40 @@ function getBaseMediaRecord(mediaService, characterId, momentResult) {
         ? momentResult
         : {};
 }
-function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipPoints, replyText) {
+function rollRandomDrop(cleanedReply) {
+    const roll = Math.random();
+    if (roll < 0.25 && cleanedReply.length > 0) {
+        const pick = AUDIO_NOTES[Math.floor(Math.random() * AUDIO_NOTES.length)];
+        return {
+            type: "audio",
+            label: pick.label,
+            caption: pick.caption,
+            audioScript: cleanedReply,
+            videoUrl: null,
+            posterUrl: "/rhysand-avatar.jpeg",
+        };
+    }
+    if (roll < 0.5) {
+        const pick = VIDEO_SCENES[Math.floor(Math.random() * VIDEO_SCENES.length)];
+        return {
+            type: "video",
+            label: pick.label,
+            caption: pick.caption,
+            audioScript: null,
+            videoUrl: pick.url,
+            posterUrl: "/rhysand-avatar.jpeg",
+        };
+    }
+    return {
+        type: "none",
+        label: "Apenas texto",
+        caption: "",
+        audioScript: null,
+        videoUrl: null,
+        posterUrl: "/rhysand-avatar.jpeg",
+    };
+}
+function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipPoints, replyText, previousPoints = 0) {
     const base = getBaseMediaRecord(mediaService, characterId, momentResult);
     const channel = readStringField(base, ["channel", "mediaChannel"], "chat_video");
     const period = readStringField(base, ["period", "timePeriod"], "night");
@@ -40,11 +95,37 @@ function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipP
     const mood = readStringField(base, ["mood", "tone", "atmosphere"], "sereno e intenso");
     const videoSource = readStringField(base, ["videoSource", "source", "mediaSource"], "local_preview");
     const safePoints = Number.isFinite(friendshipPoints) ? friendshipPoints : 0;
+    const safePrevPoints = Number.isFinite(previousPoints) ? previousPoints : 0;
     const imageUnlocked = safePoints >= IMAGE_UNLOCK_POINTS;
     const audioUnlocked = safePoints >= AUDIO_UNLOCK_POINTS;
     const imageUrl = imageUnlocked ? "/rhysand-avatar.jpeg" : null;
     const cleanedReply = (replyText ?? "").replace(/\s+/g, " ").trim();
     const audioScript = audioUnlocked && cleanedReply.length > 0 ? cleanedReply : null;
+    const crossedAudio = safePrevPoints < AUDIO_UNLOCK_POINTS && safePoints >= AUDIO_UNLOCK_POINTS;
+    const crossedImage = safePrevPoints < IMAGE_UNLOCK_POINTS && safePoints >= IMAGE_UNLOCK_POINTS;
+    let autoMilestone = {
+        triggered: "none",
+        message: null,
+        imageUrl: null,
+        audioScript: null,
+    };
+    if (crossedAudio) {
+        autoMilestone = {
+            triggered: "audio",
+            message: `Rhysand alcançou ${safePoints} pts e enviou um áudio automaticamente.`,
+            imageUrl,
+            audioScript: cleanedReply || "As sombras de Velaris sussurram o seu nome esta noite.",
+        };
+    }
+    else if (crossedImage) {
+        autoMilestone = {
+            triggered: "image",
+            message: `Rhysand alcançou ${safePoints} pts e enviou uma imagem automaticamente.`,
+            imageUrl: "/rhysand-avatar.jpeg",
+            audioScript: null,
+        };
+    }
+    const randomDrop = rollRandomDrop(cleanedReply);
     let nextUnlock = null;
     if (!imageUnlocked) {
         nextUnlock = {
@@ -73,6 +154,8 @@ function buildUnlockedMedia(mediaService, characterId, momentResult, friendshipP
         audioUnlocked,
         audioRequiredPoints: AUDIO_UNLOCK_POINTS,
         audioScript,
+        autoMilestone,
+        randomDrop,
         nextUnlock,
     };
 }

@@ -89,6 +89,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const engine = getEngine();
+      const previousPoints = engine.getState().friendshipPoints;
       const extractedFacts = extractor.extractAndSave(engine, message);
 
       const turn = await chat.sendMessage({
@@ -104,7 +105,8 @@ const server = http.createServer(async (req, res) => {
         "rhysand",
         turn.momentResult,
         currentState.friendshipPoints,
-        turn.reply
+        turn.reply,
+        previousPoints
       );
 
       store.save(currentState);
