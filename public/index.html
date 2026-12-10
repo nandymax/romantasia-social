@@ -62,6 +62,13 @@
       font-size: 1.3rem;
       box-shadow: 0 0 20px rgba(124, 92, 255, 0.45);
       flex-shrink: 0;
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .avatar:hover {
+      transform: scale(1.06);
+      box-shadow: 0 0 26px rgba(167, 139, 250, 0.65);
     }
 
     .avatar img {
@@ -70,6 +77,36 @@
       object-fit: cover;
       object-position: center top;
       display: block;
+    }
+
+    .avatar-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 15, 0.82);
+      backdrop-filter: blur(5px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 20px;
+      cursor: pointer;
+    }
+
+    .avatar-modal.open {
+      display: flex;
+    }
+
+    .avatar-modal img {
+      width: 280px;
+      height: 280px;
+      max-width: 85vw;
+      max-height: 85vw;
+      border-radius: 50%;
+      object-fit: cover;
+      object-position: center top;
+      border: 3px solid var(--accent-glow);
+      box-shadow: 0 0 40px rgba(124, 92, 255, 0.6);
+      transition: transform 0.22s ease;
     }
 
     .profile-head { display: flex; align-items: center; gap: 12px; }
@@ -246,8 +283,9 @@
     <aside class="sidebar">
       <div class="card">
         <div class="profile-head">
-          <div class="avatar">
+          <div class="avatar" id="avatarTrigger" title="Clique para ampliar">
             <img
+              id="avatarImg"
               src="/rhysand-avatar.jpeg"
               alt="Rhysand"
               onerror="this.style.display='none'; this.parentElement.textContent='R';"
@@ -306,6 +344,10 @@
     </main>
   </div>
 
+  <div class="avatar-modal" id="avatarModal" title="Clique novamente para voltar ao tamanho normal">
+    <img id="avatarModalImg" src="/rhysand-avatar.jpeg" alt="Rhysand ampliado" />
+  </div>
+
   <script>
     const messagesEl = document.getElementById("messages");
     const factsListEl = document.getElementById("factsList");
@@ -318,6 +360,33 @@
     const sendBtn = document.getElementById("sendBtn");
     const periodSelect = document.getElementById("periodSelect");
     const resetBtn = document.getElementById("resetBtn");
+
+    const avatarTrigger = document.getElementById("avatarTrigger");
+    const avatarImg = document.getElementById("avatarImg");
+    const avatarModal = document.getElementById("avatarModal");
+    const avatarModalImg = document.getElementById("avatarModalImg");
+
+    function toggleAvatarZoom(forceState) {
+      const shouldOpen =
+        typeof forceState === "boolean"
+          ? forceState
+          : !avatarModal.classList.contains("open");
+
+      if (shouldOpen && avatarImg && avatarImg.style.display !== "none") {
+        avatarModalImg.src = avatarImg.src;
+        avatarModal.classList.add("open");
+      } else {
+        avatarModal.classList.remove("open");
+      }
+    }
+
+    avatarTrigger.addEventListener("click", () => {
+      toggleAvatarZoom();
+    });
+
+    avatarModal.addEventListener("click", () => {
+      toggleAvatarZoom(false);
+    });
 
     function appendMessage(role, text) {
       const div = document.createElement("div");
